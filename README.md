@@ -1,205 +1,73 @@
+<img src="docs/assets/icon.png" width="88" alt="">
+
 # Mac Storage Intelligence
 
-A native macOS storage manager: measure what is using disk, browse and search every
-accessible folder, discover developer caches and AI models, monitor changes in real
-time, and delete selected files or resources safely. Everything runs locally, with
-no account, subscription, network service or API key.
+Find out which folders, build caches and local AI models are using your Mac’s storage. Inspect the evidence before removing anything. This native SwiftUI app runs locally with no account, API key or subscription.
 
-![Mac Storage Intelligence icon](Resources/AppIcon-1024.png)
+**0.4.0 developer preview** · [Installation](docs/INSTALL.md) · [Benchmarks](docs/BENCHMARKS.md) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md)
 
-## Screens
+![Storage overview with measured free, occupied and shared storage and scan coverage](docs/assets/overview.png)
 
-- **Overview** — actual capacity (total, available, occupied, system-managed/shared,
-  measured user data, potentially recoverable and unknown/inaccessible), a prominent
-  recoverable-storage metric, scan progress and permission limits, discovered
-  applications/AI models/downloads/caches/large files, and the latest cleanup outcome.
-- **Storage explorer** — breadcrumb file browser with expandable monitored tree,
-  treemap, hidden-file visibility, type filtering, search, sorting by name, size,
-  type and modification date, file metadata, Quick Look preview, Finder reveal,
-  multi-selection and per-item or bulk deletion.
-- **Large files** — the largest measured files or directories across monitored
-  volumes, with the same filters and deletion actions.
-- **Applications** — installed `.app` bundles with measured size, associated
-  support-folder discovery, and Trash-based removal with warnings.
-- **AI models** — Ollama models through the local service, Hugging Face cached
-  repositories through the `hf` CLI, and standalone GGUF/ONNX/safetensors weights
-  found in supported inference folders or scan results.
-- **Developer storage** — npm, pnpm, yarn, uv and Homebrew caches with their own
-  cleanup commands, plus Docker/Colima containers and images with per-resource
-  removal. Protected volumes are listed but not removable.
-- **Cleanup** — measured candidate locations classified as Safe to Clean, Review
-  Required or Protected, with explanations, estimates, individual controls and
-  bulk selection for eligible official-tool or high-risk file deletion.
-- **History** — every deletion attempt, its outcome, and the observed available
-  space change.
-- **Settings** — volume inventory toggles, custom exclusions, monitoring status,
-  permission guidance and safety notes.
+These are captures of the running SwiftUI window with a disposable folder. The volume figures come from the test Mac.
 
-## Measured storage analysis
+## Try it
 
-- Launch resolves the signed-in account home dynamically through Foundation. The
-  saved scan target is validated as an existing readable user directory; the old
-  `/System/Volumes/Data/home` firmlink path is rejected and replaced with the actual
-  home instead of being resumed as an empty zero-byte scope.
-- The home scan retains the complete accessible directory tree needed for folder
-  sizes and standard cleanup locations, rather than stopping inside a large branch
-  and leaving most folders permanently unmeasured. Cleanup ancestors are retained
-  even if a future directory budget is reached.
-- Applications under `/Applications` are measured automatically as a separate,
-  non-overlapping root. AI-model folders, Downloads, Caches and the largest files
-  are surfaced from measured home data.
-- The breakdown keeps seven distinct values: total capacity, available storage,
-  occupied storage, system-managed/shared storage, measured user data, potentially
-  recoverable storage, and unknown/inaccessible storage. Potentially recoverable is
-  the sum of measured, currently deletable cleanup candidates only.
-- Nested measured roots are counted once. Hard links and duplicate directories are
-  deduplicated by the scanner, cleanup candidates are disjoint, and shared/reserved
-  APFS bytes are never added to occupied storage a second time. Snapshots and shared
-  blocks can still keep allocated space after removal, so estimates are not presented
-  as guaranteed recovery.
-- Choosing a folder in Storage Explorer only changes the browser location. It does
-  not replace the monitored inventory scope. Folders outside a retained scan branch
-  are measured on demand for their immediate children; permission failures are shown
-  as unavailable rather than permanently unmeasured.
+The Universal build targets macOS 13 or later on Apple silicon and Intel. Runtime verification so far covers an M4 Mac. The local build is ad-hoc signed and has no notarization. Gatekeeper may block a downloaded copy. The [GitHub releases](https://github.com/vamsi061/mac-storage-intelligence/releases) may be older than this source.
 
-## Recoverability-based deletion policy
-
-Every deletion candidate receives one of four classifications before any action is offered:
-
-- **Verified recoverable** — an installed, official cleanup mechanism was detected (for
-example the npm/pnpm/yarn/uv/Homebrew executable, or Apple’s bundled pip). The exact
-resource, size, consequences and restoration steps are shown; deletion uses that
-mechanism permanently and is confirmed once.
-- **Partially recoverable** — the software can be restored but local state may not be
-  (installed applications, Ollama/Hugging Face models, stopped Docker containers).
-  Deletion is offered only for the exact selected resource and requires a separate
-  high-risk confirmation where `DELETE` must be typed. Associated data is never
-  removed implicitly.
-- **Unknown recoverability** — no restoration mechanism could be verified (ordinary
-  user files, logs, temporary files, untagged Docker images). Files can be inspected
-  and advanced deletion is possible only after the same typed high-risk confirmation.
-  App-managed locations without a supported interface are not deleted generically.
-- **Protected** — system paths, active resources, shared model stores, Docker volumes,
-  databases and VM disks. Deletion is disabled and the reason is shown.
-
-Classification requires evidence, never a filename, extension or download URL. Results
-after deletion list completed and failed operations, estimated reclaimable bytes, the
-observed available-space change (when measurable), and restoration instructions.
-
-## Deletion
-
-Selected items are inspected immediately before deletion: path components are
-opened without following symlinks, the containing directory is pinned, and file
-identity (device, inode, generation) plus contents are revalidated. Deletion runs
-through a private staging directory so a path replacement cannot redirect the
-operation.
-
-- **Move to Trash** is the default for ordinary files and folders. Items remain on
-  the source volume until Trash is emptied and can be restored in Finder.
-- **Delete Permanently** is available only after an explicit destructive
-  confirmation. It removes files and directory trees through descriptor-relative
-  unlinks and never silently falls back from Trash.
-- Protected system locations, application bundles outside `/Applications`,
-  application data, databases, virtual-machine disks, managed model stores and
-  files currently open by a visible process are refused.
-- Ollama deletion uses the service API and verifies the model disappears.
-  Hugging Face deletion uses `hf cache rm`. Docker uses the engine API and refuses
-  volumes. Package caches use their official cleanup commands, sandboxed to the
-  selected cache.
-- Recovery is measured before and after. Logical size is not reported as
-  physically recovered space: APFS clones, snapshots, shared model blobs, Docker
-  layer sharing and delayed Trash reclamation can all reduce or delay recovery.
-
-## Monitoring
-
-- The last **validated user folder** resumes automatically at launch; first launch
-  starts with the dynamically resolved account home, and installed applications are
-  discovered separately. A stale system or firmlink path is rejected.
-- Protected locations that macOS denies remain visible as permission-limited coverage;
-  granted folders are measured with their real recursive sizes.
-- Volume capacity is sampled about once per second (selected volume every second,
-  the mount list every ten).
-- FSEvents updates affected folders incrementally; continuous changes are debounced
-  and rate-limited.
-- Periodic full verification corrects dropped events. Automatic inventory scans
-  skip privacy-protected home locations (`Desktop`, `Documents`, `Downloads`,
-  `Pictures`, `Movies`, `Music`, `Library/Containers`, `Library/Group Containers`,
-  `Library/Safari`, `Library/Mail`, `Library/Messages`, `Library/CloudStorage`,
-  `Library/Application Support/com.apple.TCC`, `.Trash`) unless the user selects
-  them explicitly.
-- No Refresh button is required.
-
-## Permissions
-
-macOS protects Desktop, Documents, Downloads, Photos and other locations. The app
-never bypasses System Integrity Protection or TCC. Choose a folder through the
-system panel to grant access to it, or grant Full Disk Access in **System Settings
-→ Privacy & Security** for whole-disk inventory. Locations that cannot be read are
-listed as partial coverage, never as fully scanned.
-
-## Build and verify
+To try the current code with a Swift 5.9+ macOS toolchain, run the following from a checkout.
 
 ```sh
-# Core fixture checks (scanner, deletion, AI models, developer storage, monitoring)
-Scripts/test-scanner.sh
-
-# Real application-model checks: launch scan, FSEvents updates, reconciliation,
-# capacity cadence, CPU/memory/disk sampling
-Scripts/test-monitoring-model.sh
-
-# Disposable APFS mount-boundary integration test
-Scripts/test-scanner.sh --mount-boundary
-
-# Regenerate the app icon
-swift Scripts/make-icon.swift
-
-# Build the universal app and verified DMG
-Scripts/package-dmg.sh
+Scripts/build-app.sh
+open ".build/Mac Storage Intelligence.app"
 ```
 
-`package-dmg.sh` builds arm64 and x86_64, assembles the bundle with
-`Resources/AppIcon.icns`, ad-hoc signs it, verifies the DMG, and installs both
-artifacts in `dist/`.
+To make the Universal installer, run `Scripts/package-dmg.sh`. Open `dist/Mac Storage Intelligence.dmg`, drag the app to Applications and eject the image. No developer tools are needed to run the bundled app. See the [installation guide](docs/INSTALL.md) for verification and troubleshooting.
 
-## Verification status
+## Find the space
 
-- 24 standalone fixture checks pass, including the stale
-  `/System/Volumes/Data/home` regression, non-overlapping measurement totals,
-  retained cleanup ancestors, on-demand folder measurements, recoverability
-  classification, typed high-risk confirmation, protected-resource rejection,
-  Trash and permanent deletion, partial failure, AI model enumeration and caching,
-  developer caches, incremental updates and FSEvents delivery.
-- Full application-model test passes: 0.12% mean idle CPU, 0.42% mean CPU across
-  the run, ~20 MB RSS, 1.03 s mean capacity cadence, ~3 s incremental updates,
-  missed-event repair within 14 s, no overlapping measurements, an isolated
-  stale-profile launch that scans the injected home, and automatic post-deletion
-  dashboard refresh.
-- Universal app launches and DMG verifies on the build machine.
-- macOS 13 runtime and physical Intel hardware remain untested.
+- **Overview** samples the selected volume about once a second and plots available space over time. The initial scan uses your home or the last validated folder. Check coverage for failed reads. Additional local volumes are opt-in under Settings.
+- **Storage explorer** supports breadcrumbs, folder sizes, a monitored tree and treemap, search, sorting, filters, hidden files, Quick Look and Finder reveal. **Large files** ranks retained entries. **Applications** shows bundles and related locations.
+- **Duplicates** checks a local folder you select. It compares full SHA-256 hashes for same-size, nonempty files, counts hard links once and reports broken symbolic links separately. Review paths before acting. Identical bytes can belong to different applications.
+- **Developer storage** checks for supported npm, pnpm, yarn, uv and Homebrew caches and local Docker resources. **Cleanup** includes pip and rules for build artifacts, logs, Xcode, Gradle and other stores. Detection alone never authorizes a cleanup command. Some locations are inspection-only.
 
-## Installation
+![Storage explorer showing a disposable folder, measured directory sizes, breadcrumbs and filters](docs/assets/explorer.png)
 
-Open `dist/Mac Storage Intelligence.dmg`, drag **Mac Storage Intelligence.app**
-into Applications, and eject.
+## Review local AI storage
 
-The build is **ad-hoc signed and not notarized**. On first launch use right-click →
-Open, or allow it under **System Settings → Privacy & Security**. It is not
-Developer ID signed and is not ready for unrestricted public distribution.
+| Source | Evidence and actions |
+| --- | --- |
+| Ollama | Local service inventory and loaded state, metadata, available layer-sharing evidence and exact-name removal via Ollama. Unknown activity blocks removal. |
+| Hugging Face Hub | Repositories, cached revisions, logical and allocated sizes and repeated blob references. Removal requires a compatible local `hf` CLI and passing safety checks. |
+| LM Studio, llama.cpp, MLX and standalone weights | Folder and filename discovery including GGUF and Safetensors. Use **AI models → Add folder** for another library, including an external drive. The choice lasts for that view. |
 
-## Known limitations
+Compare a planned download size to available capacity on each volume. Filename quantization hints and old access dates are clues. The older-files filter requires both access and modification to be at least 90 days old. Timestamps may be incomplete or changed by a scan. Discovery stops at 10,000 local weights.
 
-- Ad-hoc signature only; no notarization.
-- Whole-disk inventory requires Full Disk Access; without it, protected folders
-  remain counted as unknown/inaccessible and are listed as permission-limited coverage.
-- Cleanup intentionally exposes only resources with an installed official mechanism
-  or explicitly eligible ordinary files. Large vendor caches without a supported
-  cleanup interface remain visible but non-deletable.
-- Ollama and Docker integrations require those services to be running; Hugging
-  Face removal requires the `hf` CLI. Optional tools are hidden when absent.
-- Recovery figures are estimates; APFS snapshots, clones and shared blobs can keep
-  blocks allocated after deletion.
-- Traversal is metadata-only; file contents are never opened.
+For a standalone file, use **Duplicates → Choose folder → Model migration → Copy to drive**. Close the model first. Choose a different writable local external drive. The app stages, flushes and re-reads the copy, checks its SHA-256 and refuses to overwrite an existing destination. Select the new copy in your runtime yourself. The original remains available for rollback. **Copying alone frees no space.** Managed stores, linked files and recognized split weights are excluded.
 
-## License
+## Cleanup and privacy
 
-MIT — see [LICENSE](LICENSE).
+1. Select items in the explorer and choose **Delete** or **Delete Selected**. Check paths, sizes, restrictions and consequences in the preview. Nothing is deleted by a scan.
+2. Prefer **Move to Trash**. Restore items from Finder before emptying it. A failed Trash move never switches to permanent deletion. Installed apps are Trash-only and may leave support files. Permanent removal has no in-app undo.
+3. Review **History** for outcomes and measured changes where available. Partial operations can leave some items removed. An available-space change includes other activity on that volume.
+
+File deletion checks ownership, process references, mount boundaries, identity and directory contents. It rejects protected paths, ambiguous links and recognized managed resources. Process visibility and file-type identification have limits. Keep backups. See [security reporting](SECURITY.md).
+
+Ordinary scans read metadata. Duplicate review and migration read file contents. Optional integrations inspect local metadata, contact local services or run installed tools. No app telemetry is required. Preferences and history can contain private paths. Redact them before sharing reports.
+
+APFS snapshots, clones, shared blocks, purgeable space and Trash affect recovery. Allocated bytes can overlap across clones. Measured roots, volume usage and estimated recovery answer different questions. Permission failures, exclusions and unscanned volumes leave gaps. Network and virtual mount labels describe observed filesystems, never a provider or a speed guarantee.
+
+## Development
+
+```sh
+swift test -c release                    # Full Xcode with XCTest
+Scripts/test-scanner.sh                  # Standalone Command Line Tools runner
+Scripts/test-scanner.sh --mount-boundary # Disposable APFS image
+Scripts/test-monitoring-model.sh
+Scripts/test-window.sh
+```
+
+In local M4 tests the packaged window appeared in 0.408–0.419 s. The model sampled capacity at a mean interval of 1.03 s. One warm metadata scan measured 10,000 files in 0.021 s. See the linked benchmark report for workload limits and CPU during writes.
+
+See [architecture](docs/ARCHITECTURE.md), [test and performance evidence](docs/BENCHMARKS.md), [contributor guide](CONTRIBUTING.md), [open tasks](ROADMAP.md), [changelog](CHANGELOG.md) and [support](SUPPORT.md). External-drive, Intel, minimum OS, live optional service removal and accessibility checks still need independent verification.
+
+Maintained by [Kallepalli Guru Vamsi](https://github.com/vamsi061) · [Portfolio](https://vamsi061.github.io/Portfolio/) · [MIT license](LICENSE)

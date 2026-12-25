@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Explore APFS storage, find duplicate model weights and review cleanup candidates locally on macOS.">
+<title>Mac Storage Intelligence</title>
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a class="brand" href="./"><img width="44" height="44" src="assets/icon.png" alt="">Mac Storage Intelligence</a>
+<nav aria-label="Project"><a href="#install">Install</a><a href="#safety">Safety</a><a href="https://github.com/vamsi061/mac-storage-intelligence">GitHub ↗</a></nav></header>
+<main>
+<section class="hero">
+<div class="intro">
+<h1>Where did all that disk space go?</h1>
+<p>Trace storage from a Mac volume down to individual files. Compare local model weights, inspect build caches and review what each cleanup would remove.</p>
+<div class="actions"><a class="button" href="#install">Get the macOS app</a><a href="https://github.com/vamsi061/mac-storage-intelligence#readme">Read the guide</a></div>
+</div>
+<figure><a href="assets/overview.png" aria-label="Open full dashboard screenshot"><img src="assets/overview.png" alt="The Overview screen with actual volume usage and folder measurements" width="2240" height="1360"></a><figcaption>SwiftUI dashboard running with a temporary test folder.</figcaption></figure>
+</section>
+<section class="feature">
+<figure><a href="assets/explorer.png"><img loading="lazy" src="assets/explorer.png" alt="Storage explorer with a breadcrumb path and measured folder sizes"></a></figure>
+<div><h2>Follow the files.</h2>
+<p>Sort by size or date, explore a folder map and preview a file with Quick Look. The monitored tree updates as files change. Scan coverage shows which entries macOS withheld.</p>
+<h2>Check the weights.</h2>
+<p>Look for matching SHA-256 digests across local files. Copy eligible standalone weights to an external drive and verify the copy before switching your inference app to the new location.</p></div>
+</section>
+<section id="install" class="info"><h2>Install on Mac</h2><div>
+<p>The universal build targets macOS 13 and later on Apple silicon and Intel. Current downloads are developer previews with ad-hoc signatures. Gatekeeper may block them. Check the version on GitHub for the features included in each release.</p>
+<div class="actions"><a class="button" href="https://github.com/vamsi061/mac-storage-intelligence/releases">Browse downloads</a><a href="https://github.com/vamsi061/mac-storage-intelligence/blob/main/docs/INSTALL.md">Build from source</a></div>
+<p>Open the verified disk image and drag the app to Applications. Eject the image, then launch the installed app.</p>
+</div></section>
+<section id="safety" class="info"><h2>Privacy and recovery</h2><div><p>Inventory runs on your Mac. Duplicate review reads file contents in the folder you choose. Optional integrations contact local tools and services. History records paths and outcomes locally.</p><p>Trash is the default for eligible ordinary files. Permanent deletion requires confirmation. APFS clones, snapshots and shared model layers can keep blocks allocated after removal.</p><a href="https://github.com/vamsi061/mac-storage-intelligence/blob/main/SECURITY.md">Report a security issue privately</a></div></section>
+<section class="info"><h2>Contribute</h2><div><p>Try a disposable folder on a filesystem you use. Share the mount type, expected result and observed behavior with personal paths removed. Regression tests and accessibility fixes are welcome.</p><a href="https://github.com/vamsi061/mac-storage-intelligence/blob/main/CONTRIBUTING.md">Contributor guide</a></div></section>
+</main>
+<footer>MIT licensed · <a href="https://github.com/vamsi061">Kallepalli Guru Vamsi</a></footer>
+</body></html>

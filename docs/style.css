@@ -1,0 +1,31 @@
+:root{color-scheme:light dark;--paper:#f7f9fd;--ink:#112947;--body:#415575;--blue:#005ccb;--line:#c8d7ea;--action:#065ec9}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}
+header,footer,section{width:min(1240px,90%);margin:auto}
+a{color:var(--blue);text-underline-offset:.22em}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible{outline:3px solid currentColor;outline-offset:5px}
+header,.brand,nav,.actions{display:flex;align-items:center;gap:1.3rem;flex-wrap:wrap}
+header{justify-content:space-between;padding:1.25rem 0}
+.brand{font-weight:700;gap:.6rem;letter-spacing:-.025em}
+header a{color:var(--ink);text-decoration:none}
+header a:hover{text-decoration:underline}
+.hero,.feature,.info{display:grid;align-items:center;grid-template-columns:1fr 1.55fr;gap:5%;padding:clamp(3rem,7vw,7rem) 0}
+h1,h2{line-height:1.04;letter-spacing:-.05em;margin:0;text-wrap:balance}
+h1{font-size:clamp(3rem,5.65vw,5.4rem)}
+h2{font-size:clamp(2rem,3.3vw,3.4rem)}
+p{color:var(--body);max-width:61ch;margin:1.25rem 0}
+.intro p{font-size:1.16rem}
+.actions{margin:2rem 0;gap:1rem}
+.button{display:inline-flex;padding:.83em 1.2em;background:var(--action);color:white;border-radius:12px;text-decoration:none;font-weight:650}
+.button:hover{background:#054ca7}
+figure{margin:0;min-width:0}
+figure img{width:100%;height:auto;display:block;border-radius:14px;border:1px solid var(--line);box-shadow:0 24px 60px -19px #1e427952}
+figcaption{margin-top:1.2rem;font-size:.87rem;color:var(--body)}
+.feature{grid-template-columns:1.3fr 1fr;border-top:1px solid var(--line)}
+.feature h2:not(:first-child){margin-top:2.5rem}
+.info{align-items:start;border-top:1px solid var(--line);padding:3.2rem 0}
+.info p:first-child{margin-top:0}
+footer{border-top:1px solid var(--line);padding:2rem 0;font-size:.95rem}
+@media(max-width:850px){.hero,.feature,.info{grid-template-columns:1fr;gap:2rem}.feature figure{order:2}.actions{margin-bottom:1rem}.intro{max-width:39rem}header{gap:.8rem}nav{font-size:1rem}}
+@media(prefers-color-scheme:dark){:root{--paper:#0d192d;--ink:#f1f6ff;--body:#bfd0e7;--blue:#89c2ff;--line:#304866}}
