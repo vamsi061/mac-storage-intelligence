@@ -167,7 +167,7 @@ public struct RecoverabilityPolicy: Sendable {
         }
 
         let isApplication = url.pathExtension.lowercased() == "app"
-        if isApplication && url.deletingLastPathComponent().standardizedFileURL.path == "/Applications" {
+        if isApplication && ["/Applications", home + "/Applications"].contains(url.deletingLastPathComponent().standardizedFileURL.path) {
             return RecoverabilityAssessment(
                 classification: .partiallyRecoverable,
                 evidence: "An installed application bundle can usually be reinstalled, but its installer source, version, license state, and local configuration cannot be verified.",
@@ -175,7 +175,7 @@ public struct RecoverabilityPolicy: Sendable {
                 restoration: "Reinstall from the Mac App Store, the vendor’s download, or an independent backup. Associated data is not restored by reinstalling.",
                 deletionAllowed: true,
                 requiresHighRiskConfirmation: true,
-                allowedModes: [.trash, .permanent]
+                allowedModes: [.trash]
             )
         }
 
@@ -272,7 +272,7 @@ public enum DeletionOutcomeReporter {
         let completed = rows.filter { $0.status == "Completed" }.count
         let failed = rows.filter { $0.status == "Failed" || $0.status == "Cancelled" }.count
         let blocked = rows.filter { $0.status == "Blocked" }.count
-        let estimated = rows.reduce(Int64(0)) { total, row in
+        let estimated = rows.filter { $0.status == "Completed" }.reduce(Int64(0)) { total, row in
             let (sum, overflow) = total.addingReportingOverflow(max(0, row.logicalBytes))
             return overflow ? Int64.max : sum
         }
@@ -282,7 +282,7 @@ public enum DeletionOutcomeReporter {
         var parts = ["\(completed) of \(rows.count) operations completed"]
         if failed > 0 { parts.append("\(failed) failed or cancelled") }
         if blocked > 0 { parts.append("\(blocked) blocked") }
-        parts.append("estimated reclaimable \(size)")
+        parts.append("completed logical size \(size)")
         if changes.isEmpty {
             parts.append("actual available-space change was not measured")
         } else {

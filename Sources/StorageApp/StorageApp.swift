@@ -1,7 +1,9 @@
 import AppKit
 import SwiftUI
 
+#if !STORAGE_WINDOW_TEST
 @main
+#endif
 struct StorageIntelligenceApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = StorageModel()
@@ -24,7 +26,7 @@ struct StorageIntelligenceApp: App {
             CommandMenu("Navigate") {
                 ForEach(Array(Destination.allCases.enumerated()), id: \.offset) { index, page in
                     Button(page.title) { model.page = page }
-                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                        .keyboardShortcut(KeyEquivalent(Character(String((index + 1) % 10))))
                 }
             }
         }
@@ -43,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum Destination: CaseIterable, Identifiable {
-    case dashboard, explorer, largeFiles, applications, cleanup, models, developer, history, settings
+    case dashboard, explorer, largeFiles, applications, cleanup, models, developer, history, settings, duplicates
 
     var id: Self { self }
 
@@ -54,6 +56,7 @@ enum Destination: CaseIterable, Identifiable {
         case .largeFiles: return "Large files"
         case .applications: return "Applications"
         case .cleanup: return "Cleanup"
+        case .duplicates: return "Duplicates"
         case .models: return "AI models"
         case .developer: return "Developer storage"
         case .history: return "History"
@@ -68,6 +71,7 @@ enum Destination: CaseIterable, Identifiable {
         case .largeFiles: return "doc.on.doc"
         case .applications: return "app"
         case .cleanup: return "list.bullet.rectangle"
+        case .duplicates: return "square.on.square"
         case .models: return "brain"
         case .developer: return "hammer"
         case .history: return "clock.arrow.circlepath"
@@ -76,7 +80,7 @@ enum Destination: CaseIterable, Identifiable {
     }
 }
 
-private struct StorageWindow: View {
+struct StorageWindow: View {
     @ObservedObject var model: StorageModel
     @Environment(\.scenePhase) private var scenePhase
 
@@ -88,7 +92,7 @@ private struct StorageWindow: View {
                         .tag(Destination.dashboard)
                 }
                 Section("Explore") {
-                    ForEach([Destination.explorer, .largeFiles, .applications]) { page in
+                    ForEach([Destination.explorer, .largeFiles, .applications, .duplicates]) { page in
                         Label(page.title, systemImage: page.icon).tag(page)
                     }
                 }
@@ -136,6 +140,8 @@ private struct StorageWindow: View {
                     FileBrowser(mode: .large, model: model)
                 case .applications:
                     FileBrowser(mode: .applications, model: model)
+                case .duplicates:
+                    DuplicateReviewView(model: model)
                 case .models:
                     AIModelsView(model: model)
                 case .developer:
@@ -172,6 +178,16 @@ private struct StorageWindow: View {
         }
         .frame(minWidth: 760, minHeight: 500)
         .onAppear { model.startAutomatically() }
+        .task {
+            guard ProcessInfo.processInfo.environment["MSI_BENCHMARK"] == "1" else { return }
+            FileHandle.standardOutput.write(Data("MSI_WINDOW\n".utf8))
+            while !Task.isCancelled {
+                let start = ProcessInfo.processInfo.systemUptime
+                do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+                let delay = (ProcessInfo.processInfo.systemUptime - start) * 1000 - 100
+                FileHandle.standardOutput.write(Data("MSI_TICK \(delay)\n".utf8))
+            }
+        }
         .onChange(of: scenePhase) { phase in
             model.setApplicationActive(phase == .active)
         }

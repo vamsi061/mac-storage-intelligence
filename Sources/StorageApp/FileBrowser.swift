@@ -182,6 +182,7 @@ struct FileBrowser: View {
         let root = location
         let mode = mode
         let automaticRoot = model.activeFolder
+        let exclusions = model.excludedFolders
         let folders = state.directoryRanking
         state.measuring = true
         defer { state.measuring = false }
@@ -220,7 +221,7 @@ struct FileBrowser: View {
                     let measuredFolder = try await FullScanQueue.shared.scan(
                         root,
                         options: ScanOptions(largestFileLimit: 0, directoryLimit: 1,
-                                             issueLimit: 25, minimumRetainedDepth: 1))
+                                             issueLimit: 25, excludedPaths: Set(InventoryPaths.exclusions(exclusions, for: root)), minimumRetainedDepth: 1))
                     try Task.checkCancellation()
                     folder = measuredFolder.root
                     let measuredChildren = Dictionary(uniqueKeysWithValues: measuredFolder.root.children.map {
@@ -263,7 +264,7 @@ struct FileBrowser: View {
                 for location in locations where manager.fileExists(atPath: location.path) {
                     guard let listing = manager.enumerator(at: location, includingPropertiesForKeys: [.isDirectoryKey],
                         options: [.skipsPackageDescendants], errorHandler: { _, _ in failures += 1; return true }) else { failures += 1; continue }
-                    for case let url as URL in listing {
+                    while let url = listing.nextObject() as? URL {
                         try Task.checkCancellation()
                         if url.pathExtension.lowercased() == "app" { apps.insert(url); listing.skipDescendants() }
                     }

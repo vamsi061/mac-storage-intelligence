@@ -53,7 +53,7 @@ public struct SelectionDeletion: Sendable {
 
     private let directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
     private let protectedRoots = ["desktop", "documents", "downloads", "music", "movies", "pictures", "public", "applications", "library"]
-    private let managed = ["library", "system", "backups.backupdb", "mobile backups", "node_modules", "ollama", "huggingface"]
+    private let managed = ["library", "system", "backups.backupdb", "mobile backups", "node_modules", "ollama", "huggingface", "lmstudio", "lm-studio", "lm studio", "llama_cache", "gpt4all", "blobs", "manifests", "snapshots"]
     private let protectedPackages = ["photoslibrary", "photolibrary", "musiclibrary", "sparsebundle", "backupbundle", "bundle", "framework"]
 
     /// Every component of the real path is opened without following links by the caller.
@@ -71,9 +71,22 @@ public struct SelectionDeletion: Sendable {
             let mount = URL(fileURLWithPath: "/Volumes").appendingPathComponent(components[1])
             let values = try mount.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey, .volumeURLKey])
             guard values.volumeIsInternal == false, values.volumeIsLocal == true,
-                  values.volume?.path == mount.path else { throw TrashFailure("Choose a local external volume.") }
+                  values.volume?.path == mount.path,
+                  try VolumeService().volume(containing: mount).mountKind == .block else { throw TrashFailure("Choose a local external volume.") }
             root = mount
         } else { throw TrashFailure("Choose an item in your home folder, an installed application you own, or a local external drive.") }
+        guard !url.pathComponents.contains(where: { $0.unicodeScalars.contains(where: {
+            CharacterSet.controlCharacters.contains($0) || (0x202A...0x202E).contains($0.value) || (0x2066...0x2069).contains($0.value)
+        }) }) else { throw TrashFailure("The path contains invisible controls that could obscure the selected name.") }
+        let modelStores = ["OLLAMA_MODELS", "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "LM_STUDIO_MODELS", "LLAMA_CACHE", "MLX_MODELS"]
+            .compactMap { ProcessInfo.processInfo.environment[$0] }.filter { $0.hasPrefix("/") }
+        let selected = url.path.lowercased()
+        guard !modelStores.contains(where: { raw in
+            let path = URL(fileURLWithPath: raw).resolvingSymlinksInPath().path.lowercased()
+            return selected == path || selected.hasPrefix(path + "/") || path.hasPrefix(selected + "/")
+        }) else {
+            throw TrashFailure("A managed model store requires its official removal interface.")
+        }
         let relative = url.path.dropFirst(root.path.count + 1).components(separatedBy: "/").map { $0.lowercased() }
         // A log file explicitly selected under Library/Logs is an ordinary user-owned file.
         // Every other managed Library location remains protected.
@@ -92,7 +105,7 @@ public struct SelectionDeletion: Sendable {
     private func protectedName(_ name: String) -> Bool {
         let ext = (name as NSString).pathExtension.lowercased()
         let kind = StorageFileKind.inferred(from: name)
-        return protectedPackages.contains(ext) || kind == .database || kind == .virtualMachine ||
+        return name.lowercased().hasPrefix("models--") || protectedPackages.contains(ext) || kind == .database || kind == .virtualMachine ||
             name.hasPrefix(".") || managed.contains(name.lowercased())
     }
 
@@ -141,11 +154,20 @@ public struct SelectionDeletion: Sendable {
             let s = try info(fd, name)
             let stamp = EntryStamp(s)
             let type = s.st_mode & S_IFMT
+            if app, relative.isEmpty, type != S_IFDIR {
+                throw TrashFailure("Expected an installed application bundle.")
+            }
+            if !app, type == S_IFREG, AIModelFiles.isWeight(relative.isEmpty ? approved : physical) {
+                guard relative.isEmpty, ManagedModelPaths().restriction(approved, s) == nil else {
+                    throw TrashFailure("Review standalone weights individually. Managed or split models are protected.")
+                }
+            }
             guard s.st_dev == device, s.st_uid == getuid(),
                   (type == S_IFREG && s.st_nlink == 1) || type == S_IFDIR || (app && type == S_IFLNK && !relative.isEmpty),
                   app || (!protectedName(relative.isEmpty ? approved.lastPathComponent : name) && (relative.isEmpty || !name.lowercased().hasSuffix(".app"))) else {
                 throw TrashFailure("Protected, linked, differently owned, or unsupported item at " + physical.path)
             }
+            guard entries.count < 100_000 else { throw TrashFailure("This selection exceeds the safe review limit. Select smaller groups.") }
             guard entries[relative] == nil else { throw TrashFailure("Two filenames cannot be distinguished safely.") }
             entries[relative] = stamp
             // A directory fd opened by this traversal would itself count as a reference.
@@ -178,6 +200,12 @@ public struct SelectionDeletion: Sendable {
 
     public func prepare(_ url: URL, cancelled: () -> Bool = { false }) throws -> SelectionDeletionTicket {
         let allowed = try root(for: url)
+        if url.pathExtension.lowercased() == "app" {
+            let parent = url.deletingLastPathComponent().path
+            guard parent == "/Applications" || parent == home.appendingPathComponent("Applications").path else {
+                throw TrashFailure("Only installed application bundles can be moved to Trash.")
+            }
+        }
         let rootFD = try TrashExecutor.directory(allowed)
         defer { close(rootFD) }
         let parent = try TrashExecutor.directory(url.deletingLastPathComponent())
@@ -194,6 +222,9 @@ public struct SelectionDeletion: Sendable {
     public func execute(_ ticket: SelectionDeletionTicket, mode: SelectionDeletionMode,
                         cancelled: () -> Bool = { false }) throws -> String {
         let url = ticket.url
+        guard mode == .trash || url.pathExtension.lowercased() != "app" else {
+            throw TrashFailure("Applications can only be moved to Trash.")
+        }
         let allowed = try root(for: url)
         let parent = try TrashExecutor.directory(url.deletingLastPathComponent())
         defer { close(parent) }
@@ -278,7 +309,7 @@ public struct SelectionDeletion: Sendable {
             effect += " Another item now occupies the original path."
         } else if errno != ENOENT { effect += " The original path could not be rechecked." }
         if let before, let after = TrashExecutor.available(parent) {
-            return effect + " Observed source-volume available-space change: \(after - before) bytes."
+            return effect + " Reviewed logical size: \(ticket.logicalBytes) bytes. Observed source-volume available-space change: \(after - before) bytes."
         }
         return effect + " Source-volume available space could not be measured."
     }

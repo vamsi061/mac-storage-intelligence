@@ -1,5 +1,7 @@
 """Sample the packaged macOS GUI with an isolated, warm fixture and external writes."""
 import ctypes
+import os
+import select
 import pathlib
 import re
 import subprocess
@@ -37,16 +39,21 @@ def report(name, samples):
 
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
 app = pathlib.Path(__file__).resolve().parents[1] / "dist/Mac Storage Intelligence.app"
-with tempfile.TemporaryDirectory(prefix="msi-gui-benchmark-") as temp:
+# Keep the fixture outside /private, which the saved-scope validator correctly rejects.
+with tempfile.TemporaryDirectory(prefix="msi-gui-benchmark-", dir=app.parents[1] / ".build") as temp:
     root = pathlib.Path(temp).resolve()
     for group in range(16):
         folder = root / str(group) / "nested"
         folder.mkdir(parents=True)
         for index in range(128):
             (folder / str(index)).write_bytes(b"x" * 32)
+    start = time.monotonic()
     process = subprocess.Popen([str(app / "Contents/MacOS/MacStorageIntelligence"),
-                                "-inventory.allMounts", "NO", "-storage.lastScannedFolder", str(root)])
+                                "-inventory.allMounts", "NO", "-storage.lastScannedFolder", str(root)], stdout=subprocess.PIPE, env={**os.environ, "MSI_BENCHMARK": "1"})
     try:
+        if not select.select([process.stdout], [], [], 15)[0] or process.stdout.readline().strip() != b"MSI_WINDOW":
+            raise RuntimeError("Window did not appear")
+        print(f"process launch to SwiftUI onAppear: {time.monotonic() - start:.3f}s")
         time.sleep(3)
         for phase in ("idle", "changes"):
             readings = [sample(process.pid)]
@@ -59,3 +66,6 @@ with tempfile.TemporaryDirectory(prefix="msi-gui-benchmark-") as temp:
     finally:
         process.terminate()
         process.wait(timeout=10)
+        ticks = [float(line.split()[1]) for line in process.stdout if line.startswith(b"MSI_TICK ")]
+        if ticks:
+            print(f"main queue timer delay (100 ms interval): n={len(ticks)}, p95={sorted(ticks)[int(.95*len(ticks))]:.1f} ms, max={max(ticks):.1f} ms")

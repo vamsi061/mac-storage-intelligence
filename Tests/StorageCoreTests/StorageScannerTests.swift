@@ -374,6 +374,9 @@ private enum FixtureRunner {
             ("direct directory refresh", DirectoryRefreshChecks.refresh),
             ("retained depth for incremental anchors", MonitoringChecks.retainedDepth),
             ("file system event delivery", MonitoringChecks.fileSystemEvents),
+            ("Ollama and model caches", { _ in try await AIModelChecks.run() }),
+            ("duplicate verification, migration and rollback", { _ in try await DuplicateReviewChecks.run() }),
+            ("APFS clone accounting", StorageSafetyChecks.cloneAccounting),
             ("wide-directory benchmark", ScannerChecks.wideDirectory)
         ]
         var failed = 0
@@ -391,6 +394,8 @@ private enum FixtureRunner {
             }
         }
         let otherChecks: [(String, () throws -> Void)] = [
+            ("selection deletion and replacement", SelectionDeletionChecks.run),
+            ("developer stores and Docker mocks", DeveloperStorageChecks.run),
             ("volume checks", VolumeChecks.run),
             ("pip wheel cleanup", PackageChecks.run),
             ("confirmed Trash move and rejection cases", TrashChecks.run),

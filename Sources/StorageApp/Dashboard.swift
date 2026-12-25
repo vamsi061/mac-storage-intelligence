@@ -1,3 +1,4 @@
+import Charts
 import StorageCore
 import SwiftUI
 
@@ -5,14 +6,13 @@ struct Dashboard: View {
     @ObservedObject var model: StorageModel
     @Binding var showingCoverage: Bool
 
-    private var breakdown: StorageBreakdown { model.storageBreakdown }
-
     var body: some View {
+        let breakdown = model.storageBreakdown
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                capacitySection
+                capacitySection(breakdown)
                 Divider()
-                measuredScopeSection
+                measuredScopeSection(breakdown)
                 Divider()
                 discoveredSection
                 if let record = model.history.first {
@@ -28,7 +28,7 @@ struct Dashboard: View {
 
     // MARK: - Capacity and recoverable storage
 
-    private var capacitySection: some View {
+    private func capacitySection(_ breakdown: StorageBreakdown) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Storage overview").font(.title2.bold())
@@ -50,32 +50,38 @@ struct Dashboard: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: volume.name).font(.title3.weight(.semibold))
-                        Text(verbatim: volume.id.path).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: volume.description + " · " + volume.id.path).font(.caption).foregroundStyle(.secondary)
                             .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
                     }
                     Spacer()
                     if volume.isReadOnly { Label("Read-only", systemImage: "lock").font(.caption) }
                 }
 
-                recoverableHero
+                recoverableHero(breakdown)
 
+                if volume.totalBytes == nil || volume.availableBytes == nil || volume.usedBytes == nil {
+                    Label("Incomplete capacity readings. Shared and unmeasured space are unavailable.", systemImage: "exclamationmark.triangle")
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 178), spacing: 18)],
                           alignment: .leading, spacing: 16) {
-                    Metric(title: "Total disk capacity", value: StorageFormat.size(breakdown.totalBytes))
-                    Metric(title: "Available storage", value: StorageFormat.size(breakdown.availableBytes))
-                    Metric(title: "Occupied storage", value: StorageFormat.size(breakdown.usedBytes))
-                    Metric(title: "System-managed & shared", value: StorageFormat.size(breakdown.sharedBytes))
-                    Metric(title: "Measured user data", value: StorageFormat.size(breakdown.measuredUserBytes))
+                    Metric(title: "Total disk capacity", value: StorageFormat.size(volume.totalBytes))
+                    Metric(title: "Available storage", value: StorageFormat.size(volume.availableBytes))
+                    Metric(title: "Occupied storage", value: StorageFormat.size(volume.usedBytes))
+                    Metric(title: "System-managed & shared", value: StorageFormat.size(volume.usedBytes == nil || volume.availableBytes == nil || volume.totalBytes == nil ? nil : breakdown.sharedBytes))
+                    Metric(title: "Measured primary folder", value: StorageFormat.size(breakdown.measuredUserBytes))
                     Metric(title: "Potentially recoverable", value: StorageFormat.size(breakdown.recoverableBytes))
-                    Metric(title: "Unknown or inaccessible", value: StorageFormat.size(breakdown.unmeasuredBytes))
+                    Metric(title: "Unknown or inaccessible", value: StorageFormat.size(model.selectedVolume?.usedBytes == nil ? nil : breakdown.unmeasuredBytes))
                 }
 
-                if breakdown.totalBytes > 0 {
+                if breakdown.totalBytes > 0, volume.availableBytes != nil, volume.usedBytes != nil {
                     CapacityChart(total: breakdown.totalBytes, used: breakdown.usedBytes,
                                   available: breakdown.availableBytes)
                     Text("Shared/reserved storage is reported separately and is not added to occupied storage a second time. Measured values are observations within the scanned roots; APFS snapshots and shared blocks can keep space allocated after files are removed.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if let samples = model.capacitySamples[volume.id], samples.count > 1 {
+                    AvailableStorageTrend(samples: samples)
                 }
                 if let error = model.volumeError { Text(error).foregroundStyle(.secondary) }
                 HStack {
@@ -85,7 +91,7 @@ struct Dashboard: View {
                         ProgressView("Discovering applications…").controlSize(.small)
                     }
                 }
-            } else if model.refreshingVolumes {
+            } else if model.volumeError == nil {
                 ProgressView("Reading mounted volumes…").controlSize(.small)
             } else {
                 Text(model.volumeError ?? "No mounted volumes are available.").foregroundStyle(.secondary)
@@ -94,7 +100,7 @@ struct Dashboard: View {
         }
     }
 
-    private var recoverableHero: some View {
+    private func recoverableHero(_ breakdown: StorageBreakdown) -> some View {
         HStack(alignment: .center, spacing: 18) {
             VStack(alignment: .leading, spacing: 5) {
                 Label("Potentially Recoverable Storage", systemImage: "arrow.uturn.backward.circle.fill")
@@ -118,7 +124,7 @@ struct Dashboard: View {
 
     // MARK: - Scan progress and measured scope
 
-    private var measuredScopeSection: some View {
+    private func measuredScopeSection(_ breakdown: StorageBreakdown) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Measured storage").font(.title2.bold())
@@ -152,8 +158,8 @@ struct Dashboard: View {
             if let result = model.result {
                 HStack(alignment: .top, spacing: 20) {
                     Metric(title: "Measured accessible", value: StorageFormat.size(breakdown.measuredAccessibleBytes))
-                    Metric(title: "Measured user home", value: StorageFormat.size(breakdown.measuredUserBytes))
-                    Metric(title: "Outside measured scope", value: StorageFormat.size(breakdown.unmeasuredBytes))
+                    Metric(title: "Measured primary folder", value: StorageFormat.size(breakdown.measuredUserBytes))
+                    Metric(title: "Outside measured scope", value: StorageFormat.size(model.selectedVolume?.usedBytes == nil ? nil : breakdown.unmeasuredBytes))
                 }
                 Text("\(breakdown.measuredRootCount.formatted()) non-overlapping measured root(s). Root paths that contain one another are counted once. Unknown/inaccessible storage is occupied space not attributed to a measured root, including protected data, other APFS volumes, snapshots and filesystem metadata.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -233,7 +239,7 @@ struct Dashboard: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 14)],
                       alignment: .leading, spacing: 14) {
                 DiscoveryCard(icon: "app", title: "Applications",
-                              value: StorageFormat.size(model.applicationBundles.reduce(Int64(0)) { $0 + $1.allocatedBytes }),
+                              value: StorageFormat.size(model.applicationsResult == nil ? nil : model.applicationBundles.reduce(Int64(0)) { $0 + $1.allocatedBytes }),
                               detail: "\(model.applicationBundles.count.formatted()) bundles measured") {
                     model.page = .applications
                 }
@@ -398,6 +404,27 @@ private struct CapacityChart: View {
             }.pickerStyle(.segmented).labelsHidden()
             Text("\(selection.part.rawValue) · \(StorageFormat.size(bytes(selection.part))) · \((Double(bytes(selection.part)) / Double(max(1, total))).formatted(.percent.precision(.fractionLength(1))))")
                 .font(.callout).monospacedDigit()
+        }
+    }
+}
+
+private struct AvailableStorageTrend: View {
+    let samples: [CapacitySample]
+
+    var body: some View {
+        if let first = samples.first, let last = samples.last {
+            let delta = last.available - first.available
+            let change = (delta > 0 ? "+" : "") + StorageFormat.size(delta)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Available space since \(first.date.formatted(date: .omitted, time: .standard)) · \(change)")
+                    .font(.caption).monospacedDigit()
+                Chart(samples) { sample in
+                    LineMark(x: .value("Time", sample.date), y: .value("Available bytes", sample.available))
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .chartXAxis(.hidden).chartYAxis(.hidden)
+                .frame(height: 42)
+            }
         }
     }
 }

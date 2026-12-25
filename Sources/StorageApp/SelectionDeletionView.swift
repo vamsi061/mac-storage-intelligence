@@ -145,7 +145,7 @@ struct SelectionDeletionView: View {
     private var highRiskConfirmation: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("High-risk deletion confirmation").font(.title2.bold())
-            Text("\(eligible.count) item(s) · \(formattedTotal) estimated recovery · \(classifications.map(\.label).joined(separator: ", "))")
+            Text("\(eligible.count) item(s) · \(formattedTotal) logical · \(classifications.map(\.label).joined(separator: ", "))")
                 .font(.headline)
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(eligible.prefix(8)) { row in
@@ -156,6 +156,7 @@ struct SelectionDeletionView: View {
                 }
             }
             Text(consequence).foregroundStyle(.secondary)
+            Text("Actual space released can be zero because of snapshots, clones or shared storage.").font(.caption)
             Text("Consequences: " + Array(Set(eligible.compactMap { $0.assessment?.consequences })).joined(separator: " "))
                 .font(.callout).textSelection(.enabled)
             if !restoration.isEmpty {

@@ -36,7 +36,7 @@ public struct ScanRootResolver: Sendable {
             return StoredRootValidation(url: nil, rejection: "The saved folder path is not a local absolute path.")
         }
         let path = url.standardizedFileURL.path
-        let components = path.split(separator: "/").map(String.init)
+        let components = raw.split(separator: "/").map(String.init)
         guard !components.contains("."), !components.contains("..") else {
             return StoredRootValidation(url: nil, rejection: "The saved folder path is ambiguous.")
         }
@@ -95,7 +95,7 @@ public struct StorageBreakdown: Sendable, Equatable {
 
         var accepted: [MeasuredRoot] = []
         func overlaps(_ lhs: String, _ rhs: String) -> Bool {
-            lhs == rhs || lhs.hasPrefix(rhs + "/") || rhs.hasPrefix(lhs + "/")
+            lhs == "/" || rhs == "/" || lhs == rhs || lhs.hasPrefix(rhs + "/") || rhs.hasPrefix(lhs + "/")
         }
         if let primaryRoot {
             accepted.append(primaryRoot)

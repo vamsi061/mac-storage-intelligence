@@ -156,8 +156,7 @@ private enum MonitoringChecks {
         var validCapacitySamples = 0
         var reconciliations = 0
         var overlaps = 0
-        model.$refreshingVolumes.dropFirst().sink { refreshing in
-            guard !refreshing else { return }
+        model.capacityReadCompleted.sink {
             capacityTicks.append(now)
             if model.volumeError == nil, let volume = model.selectedVolume,
                let total = volume.totalBytes, total > 0,

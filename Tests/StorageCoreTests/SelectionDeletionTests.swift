@@ -56,7 +56,26 @@ enum SelectionDeletionChecks {
         try Data([4]).write(to: contents.appendingPathComponent("resource"))
         try fm.createSymbolicLink(at: contents.appendingPathComponent("alias"), withDestinationURL: trash)
         try TrashChecks.reject { try engine.prepare(contents.appendingPathComponent("resource")) }
-        _ = try engine.execute(try engine.prepare(app), mode: .permanent)
+        let bundle = try engine.prepare(app)
+        try TrashChecks.reject { try engine.execute(bundle, mode: .permanent) }
+        _ = try engine.execute(bundle, mode: .trash)
+        let disguised = documents.appendingPathComponent("report\u{202e}fdp.txt")
+        try Data([4]).write(to: disguised)
+        try TrashChecks.reject { try engine.prepare(disguised) }
+        let disguisedApp = documents.appendingPathComponent("database.app")
+        try fm.createDirectory(at: disguisedApp, withIntermediateDirectories: false)
+        try TrashChecks.reject { try engine.prepare(disguisedApp) }
+        let modelFolder = documents.appendingPathComponent("Weights")
+        try fm.createDirectory(at: modelFolder, withIntermediateDirectories: false)
+        let shard = modelFolder.appendingPathComponent("model-01-of-02.safetensors")
+        try Data([7]).write(to: shard)
+        try TrashChecks.reject { try engine.prepare(shard) }
+        try TrashChecks.reject { try engine.prepare(modelFolder) }
+        let cancelled = documents.appendingPathComponent("kept.txt")
+        try Data([7]).write(to: cancelled)
+        let approved = try engine.prepare(cancelled)
+        try TrashChecks.reject { try engine.execute(approved, mode: .permanent, cancelled: { true }) }
+        guard fm.fileExists(atPath: cancelled.path) else { throw TrashChecks.Failure(reason: "Cancelled item removed") }
         guard fm.fileExists(atPath: trash.appendingPathComponent("weights.gguf").path),
               !fm.fileExists(atPath: app.path) else { throw TrashChecks.Failure(reason: "Bundle link target affected") }
     }

@@ -50,16 +50,16 @@ struct SettingsView: View {
                         }
                         ForEach(model.volumes) { volume in
                             Toggle(isOn: Binding(
-                                get: { !model.disabledMounts.contains(volume.id.path) },
+                                get: { volume.automaticallyInventoried && !model.disabledMounts.contains(volume.id.path) },
                                 set: { model.setVolume(volume.id, enabled: $0) })) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: volume.name)
+                                    Text(verbatim: volume.name + " · " + volume.description)
                                     Text(verbatim: volume.id.path).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             .disabled(!volume.automaticallyInventoried)
                             if !volume.automaticallyInventoried {
-                                Text("Network, virtual and system-managed volumes are not inventoried automatically.")
+                                Text("Automatic scan unavailable. Browse this mount through Storage explorer. Provider and hardware performance are unverified.")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }

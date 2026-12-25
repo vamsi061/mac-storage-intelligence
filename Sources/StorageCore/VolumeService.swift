@@ -12,6 +12,30 @@ public struct StorageVolume: Identifiable, Sendable, Equatable {
     public let isRemovable: Bool
     public let filesystem: String
     public let automaticallyInventoried: Bool
+    public internal(set) var device: Int32?
+    public internal(set) var mountKind: MountKind = .unknown
+    public internal(set) var internalMedia: Bool?
+    public var description: String {
+        let location = internalMedia.map { $0 ? "Internal" : "External" }
+        let type = mountKind == .block ? [location, mountKind.rawValue].compactMap { $0 }.joined(separator: " ") : mountKind.rawValue
+        return type + " · " + filesystem
+    }
+}
+
+public enum MountKind: String, Sendable {
+    case network = "Network filesystem"
+    case virtual = "Virtual filesystem"
+    case block = "Block device"
+    case local = "Local filesystem"
+    case unknown = "Unclassified"
+
+    public static func classify(filesystem: String, source: String, local: Bool) -> Self {
+        let type = filesystem.lowercased()
+        if ["smbfs", "nfs", "nfs4", "webdav", "afpfs"].contains(type) { return .network }
+        if type.contains("fuse") || type.contains("rclone") || ["autofs", "devfs", "volfs", "fdesc", "virtiofs"].contains(type) { return .virtual }
+        if !local { return .unknown }
+        return source.hasPrefix("/dev/disk") ? .block : .local
+    }
 }
 
 public struct VolumeService: Sendable {
@@ -19,7 +43,7 @@ public struct VolumeService: Sendable {
 
     /// Presents the volume that holds the user's files first, followed by visible mounts.
     public func mountedVolumes() throws -> [StorageVolume] {
-        let keys: [URLResourceKey] = [.volumeLocalizedNameKey, .volumeIsRemovableKey, .volumeIsReadOnlyKey]
+        let keys: [URLResourceKey] = [.volumeLocalizedNameKey, .volumeIsRemovableKey, .volumeIsReadOnlyKey, .volumeIsInternalKey]
         guard let mounts = FileManager.default.mountedVolumeURLs(
             includingResourceValuesForKeys: keys, options: []
         ) else {
@@ -55,7 +79,7 @@ public struct VolumeService: Sendable {
     }
 
     private func describe(_ mount: URL, statistics: statfs?) -> StorageVolume {
-        let metadata = try? mount.resourceValues(forKeys: [.volumeLocalizedNameKey, .volumeIsRemovableKey, .volumeIsReadOnlyKey])
+        let metadata = try? mount.resourceValues(forKeys: [.volumeLocalizedNameKey, .volumeIsRemovableKey, .volumeIsReadOnlyKey, .volumeIsInternalKey])
         let total = statistics.flatMap { bytes(blocks: $0.f_blocks, size: $0.f_bsize) }
         let available = statistics.flatMap { bytes(blocks: $0.f_bavail, size: $0.f_bsize) }
         let used = statistics.flatMap { _ in volumeUsedBytes(at: mount) }
@@ -65,7 +89,14 @@ public struct VolumeService: Sendable {
         } ?? "Unknown"
         let localDisk = statistics.map { ($0.f_flags & UInt32(MNT_LOCAL)) != 0 } ?? false
         let systemManaged = mount.path.hasPrefix("/System/Volumes/") && mount.path != "/System/Volumes/Data"
-        let inventory = localDisk && !systemManaged && !["devfs", "autofs", "fdesc", "volfs"].contains(filesystem)
+        let source = statistics.map { value -> String in
+            var name = value.f_mntfromname
+            return withUnsafeBytes(of: &name) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+        } ?? ""
+        let kind = MountKind.classify(filesystem: filesystem, source: source, local: localDisk)
+        let inventory = (kind == .block || kind == .local) && !systemManaged
+        var info = stat()
+        let device = statistics != nil && lstat(mount.path, &info) == 0 ? info.st_dev : nil
         return StorageVolume(
             id: mount,
             name: metadata?.volumeLocalizedName ?? (mount.path == "/" ? "/" : mount.lastPathComponent),
@@ -73,7 +104,8 @@ public struct VolumeService: Sendable {
             availableBytes: available,
             usedBytes: used,
             isReadOnly: statistics.map { ($0.f_flags & UInt32(MNT_RDONLY)) != 0 } ?? metadata?.volumeIsReadOnly ?? false,
-            isRemovable: metadata?.volumeIsRemovable ?? false, filesystem: filesystem, automaticallyInventoried: inventory
+            isRemovable: metadata?.volumeIsRemovable ?? false, filesystem: filesystem, automaticallyInventoried: inventory,
+            device: device, mountKind: kind, internalMedia: metadata?.volumeIsInternal
         )
     }
 

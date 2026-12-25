@@ -57,11 +57,13 @@ struct DeveloperCacheSnapshot: Equatable, Sendable {
     let paths: [String]
 
     static func capture(_ cache: URL, expected: URL) throws -> Self {
-        guard cache.path == expected.path, cache.resolvingSymlinksInPath().path == cache.path else {
+        guard cache.isFileURL, cache.path == expected.path else {
             throw DeveloperStorageError("This cache is outside the supported location or reached through a symbolic link.")
         }
+        let folder = try TrashExecutor.directory(cache)
+        defer { close(folder) }
         var root = stat()
-        guard lstat(cache.path, &root) == 0, root.st_mode & S_IFMT == S_IFDIR, root.st_uid == getuid() else {
+        guard fstat(folder, &root) == 0, root.st_mode & S_IFMT == S_IFDIR, root.st_uid == getuid() else {
             throw DeveloperStorageError("A user-owned cache directory is required.")
         }
         var failed = false

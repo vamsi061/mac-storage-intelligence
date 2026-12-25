@@ -64,6 +64,7 @@ public struct DirectoryNode: Identifiable, Sendable {
     public let children: [DirectoryNode]
     public internal(set) var hasProtectedContent = false
     public internal(set) var projectMarkers: Set<String> = []
+    public var volumeDevice: Int32? { identity?.device }
     var identity: FileIdentity?
     var counts = ScanCounts()
     var protectedOutsideChildren = false

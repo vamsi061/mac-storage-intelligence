@@ -26,7 +26,9 @@ final class StorageModel: ObservableObject {
     @Published private(set) var volumes: [StorageVolume] = []
     @Published var selectedVolumeID: URL?
     @Published private(set) var volumeError: String?
-    @Published private(set) var refreshingVolumes = false
+    private(set) var refreshingVolumes = false
+    // Observers can measure cadence without invalidating every SwiftUI view twice per tick.
+    let capacityReadCompleted = PassthroughSubject<Void, Never>()
 
     @Published private(set) var activeFolder: URL?
     @Published private(set) var choosingFolder = false
@@ -105,13 +107,27 @@ final class StorageModel: ObservableObject {
     }
 
     var storageBreakdown: StorageBreakdown {
-        let primary = result.map { StorageBreakdown.MeasuredRoot(url: $0.root.url, allocatedBytes: $0.root.allocatedBytes) }
-        let additional = ([applicationsResult].compactMap { $0 } + mountWorkers.values.compactMap(\.result))
-            .filter { $0.root.url.standardizedFileURL != result?.root.url.standardizedFileURL }
-            .map { StorageBreakdown.MeasuredRoot(url: $0.root.url, allocatedBytes: $0.root.allocatedBytes) }
-        return StorageBreakdown(volume: selectedVolume, primaryRoot: primary, additionalRoots: additional,
-                                recoverableBytes: potentialRecoverableBytes,
-                                recoverableItems: recoverableCandidates.count)
+        guard let volume = selectedVolume, let device = volume.device else {
+            return StorageBreakdown(volume: selectedVolume, primaryRoot: nil)
+        }
+        let scans = inventoryResults.filter { $0.root.volumeDevice == device }
+        let primary = result.flatMap { $0.root.volumeDevice == device ? $0 : nil }
+        let roots = scans.map { scan in
+            StorageBreakdown.MeasuredRoot(url: scan.root.url, allocatedBytes: scan.root.allocatedBytes)
+        }
+        let selected = recoverableCandidates.filter { item in
+            scans.contains { scan in
+                let path = scan.root.url.path
+                return item.match.target.path == path || item.match.target.path.hasPrefix(path == "/" ? "/" : path + "/")
+            }
+        }
+        // A full-device scan contains the firmlinked home and Applications trees as well.
+        let entire = roots.first { $0.url.path == volume.id.path }
+        let additional = entire.map { [$0] } ?? roots
+        let focus = entire == nil ? primary.map { StorageBreakdown.MeasuredRoot(url: $0.root.url, allocatedBytes: $0.root.allocatedBytes) } : entire
+        return StorageBreakdown(volume: volume, primaryRoot: focus, additionalRoots: additional,
+                                recoverableBytes: selected.reduce(0) { $0 + min(Int64.max - $0, $1.bytes) },
+                                recoverableItems: selected.count)
     }
 
     func measuredNode(at url: URL) -> DirectoryNode? {
@@ -124,8 +140,9 @@ final class StorageModel: ObservableObject {
         return nil
     }
 
-    var applicationBundles: [DirectoryNode] {
-        guard let root = applicationsResult?.root else { return [] }
+    private(set) var applicationBundles: [DirectoryNode] = []
+
+    private nonisolated static func bundles(in root: DirectoryNode) -> [DirectoryNode] {
         var result: [DirectoryNode] = []
         var stack = [root]
         while let node = stack.popLast() {
@@ -135,24 +152,25 @@ final class StorageModel: ObservableObject {
         return result.sorted { $0.allocatedBytes > $1.allocatedBytes }
     }
 
-    var aiModelBytes: Int64 {
+    var aiModelBytes: Int64? {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let paths = [".ollama/models", ".cache/huggingface/hub", ".lmstudio/models",
                      ".cache/lm-studio/models", "Library/Application Support/Jan/data/models",
                      "Library/Application Support/nomic.ai/GPT4All"]
-        return paths.reduce(Int64(0)) { total, path in
-            let node = measuredNode(at: home.appendingPathComponent(path, isDirectory: true))
-            let (sum, overflow) = total.addingReportingOverflow(node?.allocatedBytes ?? 0)
+        let nodes = paths.compactMap { measuredNode(at: home.appendingPathComponent($0, isDirectory: true)) }
+        guard !nodes.isEmpty else { return nil }
+        return nodes.reduce(Int64(0)) { total, node in
+            let (sum, overflow) = total.addingReportingOverflow(node.allocatedBytes)
             return overflow ? Int64.max : sum
         }
     }
 
-    var homeDownloadsBytes: Int64 {
-        measuredNode(at: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true))?.allocatedBytes ?? 0
+    var homeDownloadsBytes: Int64? {
+        measuredNode(at: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true))?.allocatedBytes
     }
 
-    var homeCachesBytes: Int64 {
-        measuredNode(at: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true))?.allocatedBytes ?? 0
+    var homeCachesBytes: Int64? {
+        measuredNode(at: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true))?.allocatedBytes
     }
     private var scanOptions: ScanOptions {
         // Retain the complete accessible directory tree for this scope. The prior 20,000-node
@@ -263,6 +281,7 @@ final class StorageModel: ObservableObject {
         volumeRequest = request
         defer {
             refreshingVolumes = false
+            capacityReadCompleted.send()
             if volumeError == nil, let volume = selectedVolume, let bytes = volume.availableBytes {
                 if Date().timeIntervalSince(capacitySamples[volume.id]?.last?.date ?? .distantPast) >= 5 {
                     var samples = capacitySamples[volume.id] ?? []
@@ -285,10 +304,10 @@ final class StorageModel: ObservableObject {
                     volumes[index] = refreshed
                     if lastLoggedAvailable != refreshed.availableBytes {
                         lastLoggedAvailable = refreshed.availableBytes
-                        Self.log.debug("Volume \(refreshed.name, privacy: .public) available bytes: \(refreshed.availableBytes ?? -1)")
+                        Self.log.debug("Volume \(refreshed.name, privacy: .private) available bytes: \(refreshed.availableBytes ?? -1)")
                     }
                 }
-                volumeError = nil
+                if volumeError != nil { volumeError = nil }
                 return
             }
             let updated = try await Task.detached(priority: .utility) {
@@ -300,7 +319,7 @@ final class StorageModel: ObservableObject {
             if !updated.contains(where: { $0.id == selectedVolumeID }) {
                 selectedVolumeID = updated.first?.id
             }
-            volumeError = nil
+            if volumeError != nil { volumeError = nil }
         } catch {
             guard request == volumeRequest else { return }
             volumeError = "Capacity reading is stale. " + error.localizedDescription
@@ -327,17 +346,17 @@ final class StorageModel: ObservableObject {
         let stored = defaults.string(forKey: Self.lastFolderKey)
         let validation = rootResolver.validateStoredRoot(stored)
         if let validated = validation.url {
-            Self.log.info("Resuming validated scan root \(validated.path, privacy: .public)")
+            Self.log.info("Resuming validated scan root \(validated.path, privacy: .private)")
             scan(folder: validated)
             startApplicationsDiscovery()
             return
         }
         if stored != nil {
             defaults.removeObject(forKey: Self.lastFolderKey)
-            Self.log.error("Rejected saved scan root: \(validation.rejection ?? "unavailable", privacy: .public)")
+            Self.log.error("Rejected saved scan root: \(validation.rejection ?? "unavailable", privacy: .private)")
         }
         let home = rootResolver.defaultRoot
-        Self.log.info("Starting automatic scan of account home \(home.path, privacy: .public)")
+        Self.log.info("Starting automatic scan of account home \(home.path, privacy: .private)")
         scan(folder: home)
         startApplicationsDiscovery()
         if let rejection = validation.rejection {
@@ -365,6 +384,9 @@ final class StorageModel: ObservableObject {
                     root, options: ScanOptions(largestFileLimit: 200, directoryLimit: 50_000,
                                                issueLimit: 40, minimumRetainedDepth: 1))
                 try Task.checkCancellation()
+                let bundles = await Task.detached(priority: .utility) { Self.bundles(in: scanned.root) }.value
+                try Task.checkCancellation()
+                self?.applicationBundles = bundles
                 self?.applicationsResult = scanned
                 self?.inventoryRevision &+= 1
                 Self.log.info("Applications inventory finished: \(scanned.root.fileCount) files, \(scanned.root.allocatedBytes) allocated, \(scanned.issueCount) issues")
@@ -428,7 +450,7 @@ final class StorageModel: ObservableObject {
         hasIncrementalChanges = false
         monitoringError = nil
 
-        Self.log.info("Starting full scan of \(folder.path, privacy: .public)")
+        Self.log.info("Starting full scan of \(folder.path, privacy: .private)")
         activeFolder = folder
         progress = nil
         scanMessage = nil
@@ -538,12 +560,12 @@ final class StorageModel: ObservableObject {
             eventMonitor = monitor
             monitoringState = .active
             monitoringError = nil
-            Self.log.info("Monitoring started for \(root.path, privacy: .public)")
+            Self.log.info("Monitoring started for \(root.path, privacy: .private)")
         } catch {
             guard watchID == generation else { return }
             monitoringState = .unavailable(error.localizedDescription)
             monitoringError = error.localizedDescription
-            Self.log.error("Monitoring unavailable: \(error.localizedDescription, privacy: .public)")
+            Self.log.error("Monitoring unavailable: \(error.localizedDescription, privacy: .private)")
         }
     }
 
@@ -568,6 +590,7 @@ final class StorageModel: ObservableObject {
                 reconcileSoon = true
                 if change.isRootChanged { restartStream = true }
             } else if change.path == root.path || change.path.hasPrefix(prefix) {
+                if excludedFolders.contains(where: { change.path == $0 || change.path.hasPrefix($0 + "/") }) { continue }
                 if pendingPaths.count < 5_000 {
                     pendingPaths.insert(change.path)
                 } else {
