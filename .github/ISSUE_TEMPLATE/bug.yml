@@ -1,0 +1,50 @@
+name: Bug report
+description: Report a reproducible issue using disposable data.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. For unexpected deletion, access outside a selected folder, or exposure of private data, stop here and follow [SECURITY.md](https://github.com/vamsi061/mac-storage-intelligence/blob/main/SECURITY.md).
+  - type: input
+    id: build
+    attributes:
+      label: App version or commit and source
+      placeholder: Release DMG, local build, or CI artifact
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: macOS version and chip family
+      placeholder: macOS 15.5, Apple silicon
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did this happen?
+      options:
+        - Installation or launch
+        - Storage scan, totals or monitoring
+        - Explorer or duplicate review
+        - AI models
+        - Developer storage
+        - Cleanup preview or history
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic files. Mention the volume type, relevant permissions or tool versions.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened?
+      description: Include any relevant error text. Remove usernames, paths, secrets and personal details from text and screenshots.
+    validations:
+      required: true

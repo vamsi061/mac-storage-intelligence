@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Review dependency changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+
+  macos:
+    name: Test and package macOS
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check metadata and script syntax
+        run: |
+          swift --version
+          plutil -lint Resources/Info.plist
+          for script in Scripts/*.sh; do bash -n "$script"; done
+          python3 -m py_compile Scripts/*.py
+          version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag must match CFBundleShortVersionString (v$version)"
+            exit 1
+          fi
+          echo "DMG=Mac-Storage-Intelligence-v$version.dmg" >> "$GITHUB_ENV"
+      - name: Run Swift package tests
+        run: swift test -c release
+      - name: Exercise standalone scanner and APFS mount boundary
+        run: |
+          Scripts/test-scanner.sh
+          Scripts/test-scanner.sh --mount-boundary
+      - name: Check monitoring and reconciliation
+        run: Scripts/test-monitoring-model.sh
+      - name: Render window with disposable fixtures
+        run: Scripts/test-window.sh
+      - name: Build and verify universal app and disk image
+        run: Scripts/package-dmg.sh
+      - name: Generate and check SHA-256
+        run: |
+          mkdir -p release
+          cp "dist/Mac Storage Intelligence.dmg" "release/$DMG"
+          cd release
+          shasum -a 256 "$DMG" > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-storage-intelligence
+          path: |
+            release/*.dmg
+            release/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

@@ -1,0 +1,23 @@
+name: Feature request
+description: Describe a storage problem and the workflow that would help.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: What are you trying to do?
+      description: Give a concrete example using fictional paths and filenames.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What outcome would help?
+      description: Describe how you would know it worked and any alternatives you tried.
+    validations:
+      required: true
+  - type: textarea
+    id: safeguards
+    attributes:
+      label: What should stay untouched?
+      description: Mention any access restrictions, required confirmations or recovery needs.
